@@ -29,7 +29,8 @@ spec:
             allowPrivilegeEscalation: false
           resources:
             requests:
-              cpu: 100m
-              memory: 512Mi
+              cpu: 500m
+              memory: 1Gi
             limits:
-              memory: 2Gi
+              cpu: "2"
+              memory: 4Gi

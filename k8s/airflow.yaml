@@ -33,8 +33,8 @@ data:
   AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
   AIRFLOW__CORE__LOAD_EXAMPLES: "false"
   AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow.airflow.svc.cluster.local:8080/execution/
-  AIRFLOW__CORE__PARALLELISM: "8"
-  AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "8"
+  AIRFLOW__CORE__PARALLELISM: "16"
+  AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "16"
   AIRFLOW__API_AUTH__JWT_SECRET: demo-only-airflow-jwt-secret
   AIRFLOW__API_AUTH__JWT_ISSUER: airflow
   AIRFLOW__API__SECRET_KEY: demo-only-airflow-api-secret
@@ -210,9 +210,9 @@ spec:
           resources:
             requests:
               cpu: 200m
-              memory: 512Mi
+              memory: 1Gi
             limits:
-              memory: 1536Mi
+              memory: 3Gi
           volumeMounts:
             - name: dags
               mountPath: /opt/airflow/dags

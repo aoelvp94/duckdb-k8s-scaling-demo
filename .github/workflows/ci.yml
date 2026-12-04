@@ -22,7 +22,7 @@ jobs:
           ruff format --check .
 
       - name: Planning and wiring tests
-        run: python -m unittest tests.test_planning tests.test_wiring
+        run: python -m unittest tests.test_planning tests.test_wiring tests.test_queries tests.test_bench_stats
 
       - name: Install Airflow 3.4 and the Kubernetes provider
         run: |

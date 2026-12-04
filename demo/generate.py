@@ -20,10 +20,35 @@ from pyiceberg.io.pyarrow import schema_to_pyarrow
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.transforms import IdentityTransform
-from pyiceberg.types import DateType, DoubleType, IntegerType, LongType, NestedField, TimestampType
+from pyiceberg.types import (
+    DateType,
+    DoubleType,
+    IntegerType,
+    LongType,
+    NestedField,
+    StringType,
+    TimestampType,
+)
 from settings import Settings
 
-CHUNK_ROWS = 100_000
+# Fewer Iceberg commits than one file per 100k rows. 100M rows is 200 commits.
+CHUNK_ROWS = 500_000
+VENDORS = (
+    (1, "Creative Mobile", 1),
+    (2, "VeriFone", 1),
+    (3, "CMT", 2),
+    (4, "DDS", 2),
+    (5, "Curb", 1),
+    (6, "Other", 2),
+)
+
+
+def vendor_schema() -> Schema:
+    return Schema(
+        NestedField(1, "vendor_id", IntegerType(), required=True),
+        NestedField(2, "vendor_name", StringType(), required=True),
+        NestedField(3, "rate_class", IntegerType(), required=True),
+    )
 
 
 def trip_schema() -> Schema:
@@ -64,7 +89,7 @@ def _chunk_table(
     raw = pa.table(
         {
             "trip_id": np.arange(start_id + offset, start_id + offset + count, dtype=np.int64),
-            "vendor_id": rng.integers(1, 3, size=count, dtype=np.int32),
+            "vendor_id": rng.integers(1, len(VENDORS) + 1, size=count, dtype=np.int32),
             "pickup_at": pa.array(pickup, type=pa.timestamp("us")),
             "passenger_count": rng.integers(1, 7, size=count, dtype=np.int32),
             "trip_distance": fare * 0 + distance,
@@ -76,6 +101,31 @@ def _chunk_table(
         }
     )
     return raw.cast(arrow_schema)
+
+
+def _write_vendors(catalog, settings: Settings) -> None:
+    identifier = f"{settings.iceberg_namespace}.vendors"
+    drop_table_if_present(catalog, identifier)
+    table = catalog.create_table(
+        identifier,
+        schema=vendor_schema(),
+        location=f"s3://{settings.s3_bucket}/{settings.iceberg_namespace}/vendors",
+        properties={"write.format.default": "parquet"},
+    )
+    arrow_schema = schema_to_pyarrow(table.schema())
+    names = [name for _vendor_id, name, _rate in VENDORS]
+    batch = pa.table(
+        {
+            "vendor_id": pa.array(
+                [vendor_id for vendor_id, _name, _rate in VENDORS],
+                type=pa.int32(),
+            ),
+            "vendor_name": pa.array(names, type=pa.string()),
+            "rate_class": pa.array([rate for _vendor_id, _name, rate in VENDORS], type=pa.int32()),
+        }
+    ).cast(arrow_schema)
+    table.append(batch)
+    print(f"created {identifier} rows={len(VENDORS)}")
 
 
 def main() -> None:
@@ -90,6 +140,7 @@ def main() -> None:
     ensure_bucket(settings)
     catalog = rest_catalog(settings)
     ensure_namespace(catalog, settings)
+    _write_vendors(catalog, settings)
     identifier = f"{settings.iceberg_namespace}.{settings.iceberg_table}"
     drop_table_if_present(catalog, identifier)
     table = catalog.create_table(
@@ -136,8 +187,10 @@ def main() -> None:
     meta = {
         "rows": written,
         "days": dates,
+        "partitions": len(dates),
         "namespace": settings.iceberg_namespace,
         "table": settings.iceberg_table,
+        "vendors": len(VENDORS),
     }
     s3_client(settings).put_object(
         Bucket=settings.s3_bucket,

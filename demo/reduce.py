@@ -51,6 +51,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--workers", required=False)
+    parser.add_argument("--query", default="light")
     args = parser.parse_args()
     settings = Settings.from_env()
     run_id = sanitize_run_id(args.run_id)
@@ -91,6 +92,7 @@ def main() -> None:
     match = expected is not None and expected == total_trips
     payload = {
         "run_id": run_id,
+        "query": args.query,
         "workers_arg": args.workers,
         "partials": partials,
         "destination": destination,

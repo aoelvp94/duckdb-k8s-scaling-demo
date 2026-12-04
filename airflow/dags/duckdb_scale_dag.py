@@ -35,8 +35,14 @@ CONTAINER_SECURITY = k8s.V1SecurityContext(
     allow_privilege_escalation=False,
 )
 RESOURCES = k8s.V1ResourceRequirements(
-    requests={"cpu": "100m", "memory": "512Mi"},
-    limits={"cpu": "2", "memory": "2Gi"},
+    requests={
+        "cpu": planning.POD_CPU_REQUEST,
+        "memory": planning.POD_MEMORY_REQUEST,
+    },
+    limits={
+        "cpu": planning.POD_CPU_LIMIT,
+        "memory": planning.POD_MEMORY_LIMIT,
+    },
 )
 
 
@@ -69,7 +75,7 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,
-    max_active_tasks=8,
+    max_active_tasks=16,
     default_args={"retries": 0},
     params={
         "workers": Param(
@@ -82,9 +88,18 @@ with DAG(
                 "slice of the day partitions."
             ),
         ),
+        "query": Param(
+            "light",
+            type="string",
+            enum=list(planning.QUERIES),
+            description="light is one group-by. heavy joins vendors, percentiles, and a window.",
+        ),
     },
     tags=["duckdb", "demo"],
-    doc_md=('Horizontal map/reduce with DuckDB on kind. Trigger with conf `{"workers": 1|2|4}`.'),
+    doc_md=(
+        "Horizontal map/reduce with DuckDB on kind. "
+        'Trigger with conf `{"workers": 1|2|4|8, "query": "light"|"heavy"}`.'
+    ),
 ) as dag:
 
     @task
@@ -93,12 +108,18 @@ with DAG(
         conf = dict(getattr(ctx["dag_run"], "conf", None) or {})
         raw = conf.get("workers", ctx["params"]["workers"])
         workers = int(raw)
+        query = planning.normalize_query(str(conf.get("query", ctx["params"]["query"])))
         run_id = planning.sanitize_run_id(str(ctx["run_id"]))
-        arguments = planning.map_arguments(workers, run_id)
-        print(f"workers={workers} run_id={run_id} slices={len(arguments)}")
+        arguments = planning.map_arguments(workers, run_id, query=query)
+        print(f"workers={workers} query={query} run_id={run_id} slices={len(arguments)}")
         for group in arguments:
             print("slice " + " ".join(group))
-        return {"run_id": run_id, "workers": workers, "arguments": arguments}
+        return {
+            "run_id": run_id,
+            "workers": workers,
+            "query": query,
+            "arguments": arguments,
+        }
 
     @task
     def map_arguments(plan_out: dict) -> list[list[str]]:
@@ -118,6 +139,8 @@ with DAG(
             "{{ ti.xcom_pull(task_ids='plan', key='return_value')['run_id'] }}",
             "--workers",
             "{{ ti.xcom_pull(task_ids='plan', key='return_value')['workers'] }}",
+            "--query",
+            "{{ ti.xcom_pull(task_ids='plan', key='return_value')['query'] }}",
         ],
     )
 

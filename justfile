@@ -21,7 +21,7 @@ down:
       echo "cluster {{cluster_name}} is not running"
     fi
 
-# Generate the Iceberg trip table. rows defaults to 4_000_000 across 8 day partitions.
+# Generate the Iceberg trip table. rows defaults to 4_000_000 across 32 day partitions.
 data rows="4000000":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -36,27 +36,37 @@ data rows="4000000":
     kubectl config use-context "kind-{{cluster_name}}" >/dev/null
     kubectl -n lakehouse delete job generate-trips --ignore-not-found --wait=true
     sed "s/__DEMO_ROWS__/${rows}/g" k8s/generator-job.yaml | kubectl apply -f -
-    kubectl -n lakehouse wait --for=condition=complete job/generate-trips --timeout=1200s
+    kubectl -n lakehouse wait --for=condition=complete job/generate-trips --timeout=3600s
     kubectl -n lakehouse logs job/generate-trips
 
-# Trigger duckdb_scale and print the map-phase wall time and the total.
-demo workers="2":
+# Trigger duckdb_scale. Default is the fast laptop path: 2 workers, light query.
+demo workers="2" query="light":
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{justfile_directory()}}"
     kubectl config use-context "kind-{{cluster_name}}" >/dev/null
     workers="{{workers}}"
+    query="{{query}}"
     # just 1.59 passes `workers=2` through as the positional value.
     workers="${workers#workers=}"
-    python3 scripts/trigger_demo.py --workers "$workers"
+    query="${query#query=}"
+    python3 scripts/trigger_demo.py --workers "$workers" --query "$query"
 
-# Run workers=1, 2, and 4 and print a markdown table.
+# Run workers=1, 2, and 4 on the table already loaded. Light query.
 bench:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{justfile_directory()}}"
     kubectl config use-context "kind-{{cluster_name}}" >/dev/null
-    python3 scripts/trigger_demo.py --bench
+    python3 scripts/trigger_demo.py --bench --query light
+
+# Sizes 4M, 20M, 50M, 100M x workers 1/2/4/8 x light/heavy, three times each.
+bench-matrix:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{justfile_directory()}}"
+    kubectl config use-context "kind-{{cluster_name}}" >/dev/null
+    python3 scripts/trigger_demo.py --matrix
 
 # Ruff and the local unit tests. The DAG import test needs the extra venv.
 lint:

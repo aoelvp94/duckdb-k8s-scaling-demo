@@ -8,7 +8,8 @@ import time
 from datetime import date
 
 from duckdb_session import connect
-from planning import sanitize_run_id
+from planning import normalize_query, sanitize_run_id
+from queries import heavy_sql, light_sql
 from settings import Settings
 
 
@@ -31,6 +32,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, required=True)
     parser.add_argument("--dates", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--query", default="light")
     args = parser.parse_args()
     if args.worker_id < 0 or args.workers < 1:
         raise SystemExit("worker-id and workers must be non-negative, workers >= 1")
@@ -38,23 +40,14 @@ def main() -> None:
     settings = Settings.from_env()
     dates = _dates(args.dates)
     run_id = sanitize_run_id(args.run_id)
+    query = normalize_query(args.query)
     destination = f"s3://{settings.s3_bucket}/partials/{run_id}/worker-{args.worker_id}.parquet"
     where = _sql_date_list(dates)
+    table = f"lake.{settings.iceberg_namespace}.{settings.iceberg_table}"
+    vendors = f"lake.{settings.iceberg_namespace}.vendors"
+    aggregate = light_sql(table, where) if query == "light" else heavy_sql(table, vendors, where)
     started = time.perf_counter()
     con = connect(settings)
-    aggregate = f"""
-        SELECT
-            payment_type::INTEGER AS payment_type,
-            count(*)::BIGINT AS trips,
-            sum(fare_amount)::DOUBLE AS fare_sum,
-            sum(tip_amount)::DOUBLE AS tip_sum,
-            sum(trip_distance)::DOUBLE AS distance_sum,
-            sum(total_amount)::DOUBLE AS total_sum
-        FROM lake.{settings.iceberg_namespace}.{settings.iceberg_table}
-        WHERE trip_date IN ({where})
-        GROUP BY payment_type
-        ORDER BY payment_type
-    """
     query_started = time.perf_counter()
     con.execute(f"COPY ({aggregate}) TO '{destination}' (FORMAT PARQUET, OVERWRITE_OR_IGNORE)")
     query_seconds = time.perf_counter() - query_started
@@ -68,6 +61,7 @@ def main() -> None:
     payload = {
         "worker_id": args.worker_id,
         "workers": args.workers,
+        "query": query,
         "dates": dates,
         "run_id": run_id,
         "trips": trips,

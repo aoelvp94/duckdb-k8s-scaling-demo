@@ -44,6 +44,11 @@ class DagImportTest(unittest.TestCase):
         self.assertFalse(reduce.deferrable)
         self.assertTrue(reduce.in_cluster)
         self.assertEqual(reduce.image, "duckdb-worker:local")
+        self.assertEqual(reduce.container_resources.requests["cpu"], "250m")
+        self.assertEqual(reduce.container_resources.requests["memory"], "1Gi")
+        self.assertEqual(reduce.container_resources.limits["cpu"], "1")
+        self.assertEqual(reduce.container_resources.limits["memory"], "3Gi")
+        self.assertIn("query", dag.params)
 
 
 if __name__ == "__main__":
