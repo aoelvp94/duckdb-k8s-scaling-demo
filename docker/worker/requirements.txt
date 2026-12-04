@@ -1,0 +1,5 @@
+duckdb==2.0.1
+pyiceberg[pyarrow]==0.12.0
+pyarrow==25.0.1
+boto3==1.43.117
+numpy==2.5.4

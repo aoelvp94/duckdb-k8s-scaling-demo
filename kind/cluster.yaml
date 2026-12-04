@@ -1,0 +1,27 @@
+# Local kind cluster for the DuckDB scaling demo.
+# The node image digest is the one published with kind v0.33.0 (Kubernetes 1.37.0)
+# and is a multi-arch index (amd64 and arm64), so the same file works on Intel and Apple Silicon.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: duckdb-scale
+networking:
+  # iptables kube-proxy needs the xt_statistic module. Kernels that ship without
+  # it (some cloud VMs, and some Colima/LinuxKit builds) never program ClusterIP,
+  # so pods cannot resolve Service DNS. nftables mode is stable in Kubernetes 1.37.
+  kubeProxyMode: nftables
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    extraPortMappings:
+      # Airflow API / UI
+      - containerPort: 30080
+        hostPort: 8080
+        protocol: TCP
+      # MinIO S3 API
+      - containerPort: 30900
+        hostPort: 9000
+        protocol: TCP
+      # MinIO console
+      - containerPort: 30901
+        hostPort: 9001
+        protocol: TCP

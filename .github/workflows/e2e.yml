@@ -1,0 +1,48 @@
+name: e2e
+
+# Optional full kind run. It is not part of the pull-request gate: a laptop-sized
+# lakehouse plus Airflow is slow on hosted runners. Dispatch it when you want the
+# cluster exercised in CI. The job uses a smaller table than `just data`.
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: "Synthetic trip rows"
+        default: "200000"
+        required: false
+      workers:
+        description: "Map pods"
+        default: "2"
+        required: false
+
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kind, kubectl, and just
+        run: |
+          curl -fsSL -o kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          curl -fsSL -o kubectl "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl"
+          curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf just.tgz just
+          sudo install -m 0755 kind /usr/local/bin/kind
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+          sudo install -m 0755 just /usr/local/bin/just
+
+      - name: Cluster, data, one demo run
+        env:
+          DEMO_ROWS: ${{ inputs.rows }}
+          DEMO_WORKERS: ${{ inputs.workers }}
+        run: |
+          case "$DEMO_ROWS" in
+            ''|*[!0-9]*) echo "rows must be an integer" >&2; exit 1 ;;
+          esac
+          case "$DEMO_WORKERS" in
+            ''|*[!0-9]*) echo "workers must be an integer" >&2; exit 1 ;;
+          esac
+          just up
+          just data rows="$DEMO_ROWS"
+          just demo workers="$DEMO_WORKERS"
